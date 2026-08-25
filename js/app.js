@@ -20,8 +20,9 @@ const state = {
   cardResults: null,     // output of correlateBenefits()
   summary: null,
   plaid: {
-    connected: false,
-    transactions: null,  // normalized transactions from Plaid — held in memory only
+    connections: [], // [{ id, label, transactions, cardCount }]
+    get connected()    { return this.connections.length > 0; },
+    get transactions() { return this.connected ? this.connections.flatMap(c => c.transactions) : null; },
   },
   loungesPrevStep: 1,   // which step to return to when leaving the Lounges panel
 };
@@ -68,8 +69,8 @@ function goToLounges() {
 function initPlaid() {
   $('plaid-connect-btn').addEventListener('click', startPlaidConnect);
   $('plaid-step2-connect-btn').addEventListener('click', startPlaidConnect);
-  $('plaid-disconnect-btn').addEventListener('click', disconnectPlaid);
-  $('plaid-reimport-btn').addEventListener('click', startPlaidConnect);
+  $('plaid-add-another-btn').addEventListener('click', startPlaidConnect);
+  $('plaid-step2-add-btn').addEventListener('click', startPlaidConnect);
 }
 
 function startPlaidConnect() {
@@ -80,13 +81,22 @@ function startPlaidConnect() {
     PLAID_WORKER_URL,
     state.benefitYear,
     ({ accounts, transactions }) => {
-      // Normalize dates (Plaid returns strings)
-      state.plaid.transactions = transactions.map(t => ({
+      const normalized = transactions.map(t => ({
         ...t,
         date: new Date(t.date + 'T00:00:00'),
       }));
-      state.plaid.connected = true;
-      onPlaidConnected(accounts);
+      const matchedIds = plaidMatchCards(accounts);
+      const conn = {
+        id:        Date.now().toString(36),
+        label:     inferConnectionLabel(accounts),
+        transactions: normalized,
+        cardCount: matchedIds.length,
+      };
+      state.plaid.connections.push(conn);
+      for (const id of matchedIds) state.selectedCardIds.add(id);
+      renderCardGrid();
+      updateStep1Bar();
+      renderPlaidConnectionsUI();
       if (btn) btn.disabled = false;
     },
     (errMsg) => {
@@ -96,30 +106,66 @@ function startPlaidConnect() {
   );
 }
 
-function onPlaidConnected(accounts) {
-  // Auto-select matched cards
-  const matchedIds = plaidMatchCards(accounts);
-  for (const id of matchedIds) state.selectedCardIds.add(id);
-  renderCardGrid();
-  updateStep1Bar();
+// Derive a short label from account names (e.g. "Chase", "Amex", "Bank 2")
+function inferConnectionLabel(accounts) {
+  const ISSUERS = [
+    ['chase', 'Chase'], ['amex', 'Amex'], ['american express', 'Amex'],
+    ['citi', 'Citi'], ['citibank', 'Citi'], ['capital one', 'Capital One'],
+    ['bank of america', 'BofA'], ['wells fargo', 'Wells Fargo'],
+    ['discover', 'Discover'], ['us bank', 'US Bank'], ['barclays', 'Barclays'],
+  ];
+  const names = accounts.map(a => (a.name || '').toLowerCase()).join(' ');
+  for (const [key, label] of ISSUERS) {
+    if (names.includes(key)) {
+      // Number it if we already have a connection with this label
+      const existing = state.plaid.connections.filter(c => c.label.startsWith(label));
+      return existing.length === 0 ? label : `${label} ${existing.length + 1}`;
+    }
+  }
+  return `Bank ${state.plaid.connections.length + 1}`;
+}
 
-  // Update Step 1 UI
-  $('plaid-banner').style.display = 'none';
-  $('plaid-connected-bar').style.display = 'flex';
-  const label = matchedIds.length > 0
-    ? `Plaid connected — ${matchedIds.length} card${matchedIds.length !== 1 ? 's' : ''} auto-selected`
-    : `Plaid connected — ${accounts.length} account${accounts.length !== 1 ? 's' : ''} found, select cards manually`;
-  $('plaid-connected-label').textContent = label;
+function renderPlaidConnectionsUI() {
+  const conns = state.plaid.connections;
+  const hasConns = conns.length > 0;
 
-  // Update Step 2 UI
-  $('plaid-step2-prompt').style.display = 'none';
-  $('plaid-import-panel').style.display = 'block';
-  const count = state.plaid.transactions.length;
-  $('plaid-import-summary').textContent =
-    `${count.toLocaleString()} transactions imported for ${state.benefitYear}.`;
+  // Step 1
+  $('plaid-banner').style.display = hasConns ? 'none' : 'flex';
+  $('plaid-connected-bar').style.display = hasConns ? 'flex' : 'none';
+  $('plaid-connections-list').innerHTML = conns.map(c => `
+    <div class="plaid-conn-chip">
+      <span class="plaid-conn-check">&#10003;</span>
+      <span class="plaid-conn-name">${escapeHtml(c.label)}</span>
+      <span class="plaid-conn-meta">${c.transactions.length.toLocaleString()} txns${c.cardCount ? `, ${c.cardCount} card${c.cardCount !== 1 ? 's' : ''} matched` : ''}</span>
+      <button class="btn-link plaid-conn-remove" data-id="${c.id}">Remove</button>
+    </div>
+  `).join('');
+  $('plaid-connections-list').querySelectorAll('.plaid-conn-remove').forEach(btn => {
+    btn.addEventListener('click', () => disconnectPlaidConnection(btn.dataset.id));
+  });
 
-  // Plaid transactions are enough to proceed — enable Analyze
-  $('step2-next').disabled = false;
+  // Step 2
+  $('plaid-step2-prompt').style.display = hasConns ? 'none' : 'block';
+  $('plaid-import-panel').style.display = hasConns ? 'block' : 'none';
+  const total = conns.reduce((s, c) => s + c.transactions.length, 0);
+  $('plaid-import-summary-wrap').innerHTML = conns.map(c =>
+    `<div class="plaid-import-sub">${escapeHtml(c.label)}: ${c.transactions.length.toLocaleString()} transactions</div>`
+  ).join('') + (conns.length > 1
+    ? `<div class="plaid-import-sub plaid-import-total">Total: ${total.toLocaleString()} transactions for ${state.benefitYear}</div>`
+    : `<div class="plaid-import-sub">${total.toLocaleString()} transactions for ${state.benefitYear}</div>`);
+
+  $('step2-next').disabled = !hasConns && state.parsedCSVs.length === 0;
+}
+
+function disconnectPlaidConnection(id) {
+  state.plaid.connections = state.plaid.connections.filter(c => c.id !== id);
+  renderPlaidConnectionsUI();
+  if (!state.plaid.connected) $('step2-next').disabled = state.parsedCSVs.length === 0;
+}
+
+function disconnectPlaid() {
+  state.plaid.connections = [];
+  renderPlaidConnectionsUI();
 }
 
 function showPlaidError(msg) {
@@ -146,15 +192,6 @@ function showPlaidError(msg) {
   });
 }
 
-function disconnectPlaid() {
-  state.plaid.connected    = false;
-  state.plaid.transactions = null;
-  $('plaid-banner').style.display = 'flex';
-  $('plaid-connected-bar').style.display = 'none';
-  $('plaid-import-panel').style.display = 'none';
-  $('plaid-step2-prompt').style.display = 'none';
-  $('step2-next').disabled = state.parsedCSVs.length === 0;
-}
 
 function initStep1() {
   renderIssuerFilters();

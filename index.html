@@ -65,11 +65,10 @@
         <button class="btn btn-plaid" id="plaid-connect-btn">Connect with Plaid</button>
       </div>
 
-      <!-- Shown after successful Plaid connection -->
+      <!-- Shown after successful Plaid connection(s) — populated by JS -->
       <div class="plaid-connected-bar" id="plaid-connected-bar" style="display:none">
-        <span class="plaid-connected-icon">&#10003;</span>
-        <span id="plaid-connected-label">Plaid connected</span>
-        <button class="btn-link" id="plaid-disconnect-btn">Disconnect</button>
+        <div id="plaid-connections-list"></div>
+        <button class="btn-link" id="plaid-add-another-btn">+ Add another bank</button>
       </div>
 
       <div class="card-filters">
@@ -105,16 +104,16 @@
         <p id="step2-subtitle">Upload a CSV export from your bank, or connect via Plaid to import automatically.</p>
       </div>
 
-      <!-- Plaid import panel (shown when connected) -->
+      <!-- Plaid import panel (shown when connected) — populated by JS -->
       <div id="plaid-import-panel" style="display:none">
         <div class="plaid-source-card">
           <div class="plaid-source-header">
             <span class="plaid-source-icon">&#10003;</span>
             <div>
               <div class="plaid-source-title">Transactions imported via Plaid</div>
-              <div class="plaid-source-sub" id="plaid-import-summary">Ready to analyze.</div>
+              <div id="plaid-import-summary-wrap"></div>
             </div>
-            <button class="btn-link" id="plaid-reimport-btn">Re-import</button>
+            <button class="btn-link" id="plaid-step2-add-btn">+ Add another bank</button>
           </div>
         </div>
         <div class="source-divider"><span>or upload a CSV manually</span></div>

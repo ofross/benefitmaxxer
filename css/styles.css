@@ -999,8 +999,8 @@ details[open] .bank-instructions-chevron { transform: rotate(180deg); }
 
 .plaid-connected-bar {
   display: flex;
-  align-items: center;
-  gap: .6rem;
+  flex-direction: column;
+  gap: .4rem;
   background: #f0fdf4;
   border: 1px solid #86efac;
   border-radius: var(--radius);
@@ -1009,7 +1009,19 @@ details[open] .bank-instructions-chevron { transform: rotate(180deg); }
   font-size: .84rem;
   color: var(--gray-700);
 }
-.plaid-connected-icon { color: var(--plaid); font-weight: 700; }
+.plaid-conn-chip {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.plaid-conn-check  { color: var(--plaid); font-weight: 700; flex-shrink: 0; }
+.plaid-conn-name   { font-weight: 600; }
+.plaid-conn-meta   { color: var(--gray-500); font-size: .78rem; }
+.plaid-conn-remove { margin-left: auto; color: var(--gray-400); }
+.plaid-conn-remove:hover { color: #dc2626; }
+.plaid-import-sub  { font-size: .82rem; color: var(--gray-600); margin-top: .15rem; }
+.plaid-import-total { font-weight: 600; color: var(--gray-700); margin-top: .25rem; }
 
 .plaid-source-card {
   background: #fff;
