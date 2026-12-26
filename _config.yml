@@ -1,0 +1,5 @@
+# GitHub Pages: keep non-site files off the live site
+exclude:
+  - worker
+  - CLAUDE.md
+  - README.md

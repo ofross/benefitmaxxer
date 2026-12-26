@@ -14,7 +14,8 @@ BenefitMaxxer is a client-side web app that helps you get the most out of your c
 - **Auto-detects bank CSV format** — supports Chase, Amex, Citi, BofA, Capital One, and Wells Fargo exports
 - **Tracks all credit types** — annual, monthly, quarterly, and semi-annual statement credits
 - **Overlap detection** — flags duplicate benefits across your cards and recommends which to keep or cancel
-- **100% local** — no backend, no account, no data leaves your browser
+- **Local by default** — CSV uploads are parsed in your browser and never leave it; no account needed
+- **Optional bank import** — connect via Plaid (through a small Cloudflare Worker that keeps no data) or Copilot Money instead of uploading CSVs
 
 ## How to use
 

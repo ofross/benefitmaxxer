@@ -7,21 +7,19 @@ compatibility_date = "2025-01-01"
 #   wrangler secret put PLAID_SECRET
 #   wrangler secret put PLAID_ENV             (sandbox | development | production)
 #
-# ── Optional: email alerts via MailChannels ──────────────────────────────────
+# ── Optional: email alerts via MailChannels (both needed, or email is skipped) ─
 #   wrangler secret put MAILCHANNELS_API_KEY  (from mailchannels.com dashboard)
-#
-# ── Optional: rate limiting + nightly summary via KV ────────────────────────
-# To enable, run:
+#   wrangler secret put ALERT_EMAIL           (address that receives the alerts)
+
+# ── Rate limiting (10 Plaid calls per IP per 2 hours) ───────────────────────
+# Without this binding the Worker does NOT rate limit. Create the namespace
+# once with:
 #   wrangler kv namespace create USAGE_KV
-#   wrangler kv namespace create USAGE_KV --preview
-# Then uncomment the block below and paste in the IDs:
-#
-# [[kv_namespaces]]
-# binding    = "USAGE_KV"
-# id         = "<paste id from: wrangler kv namespace create USAGE_KV>"
-# preview_id = "<paste id from: wrangler kv namespace create USAGE_KV --preview>"
-#
-# Also uncomment the cron block to enable nightly summary emails:
-#
+# and replace the id below with the one it prints. Deploy fails until you do.
+[[kv_namespaces]]
+binding = "USAGE_KV"
+id      = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+# ── Optional: nightly usage summary email (needs the email secrets above) ────
 # [triggers]
 # crons = ["0 8 * * *"]

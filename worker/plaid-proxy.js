@@ -11,6 +11,7 @@
  *   PLAID_SECRET         — sandbox / development / production secret
  *   PLAID_ENV            — "sandbox", "development", or "production"
  *   MAILCHANNELS_API_KEY — from mailchannels.com dashboard (for email alerts)
+ *   ALERT_EMAIL          — address that receives alerts and the nightly summary
  *
  * KV binding (set via wrangler.toml):
  *   USAGE_KV — stores per-IP rate limit windows and daily call counts
@@ -20,18 +21,25 @@
  *   POST /exchange    — swap public_token → access_token, fetch transactions & accounts
  *   OPTIONS *         — CORS preflight
  *
+ * Only requests whose Origin is ALLOWED_ORIGIN are served (except /health).
+ *
  * Rate limiting: max 10 Plaid API calls per client IP per 2-hour window.
- * When exceeded, an alert email is sent to oof@oof.org.
+ * When exceeded, an alert email is sent to ALERT_EMAIL.
  * A nightly usage summary is emailed at 8 AM UTC via the scheduled cron.
  */
 
+// The only site allowed to call this Worker. Requests from any other origin
+// (or with no Origin header) are rejected before Plaid is touched.
+const ALLOWED_ORIGIN = 'https://ofross.github.io';
+
 const CORS = {
-  'Access-Control-Allow-Origin':  '*',
+  'Access-Control-Allow-Origin':  ALLOWED_ORIGIN,
+  'Vary':                         'Origin',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
 };
 
-const ALERT_EMAIL     = 'oof@oof.org';
+let   ALERT_EMAIL     = null; // set per request from the ALERT_EMAIL secret
 const RATE_LIMIT_MAX  = 10;
 const RATE_WINDOW_SEC = 2 * 60 * 60; // 2 hours in seconds
 
@@ -120,12 +128,12 @@ async function recordDailyCall(kv, ip) {
 }
 
 /* ─── Email via MailChannels ─────────────────────────────────────────────────
-   Requires MAILCHANNELS_API_KEY secret.
+   Requires MAILCHANNELS_API_KEY and ALERT_EMAIL secrets.
    If not set, email is skipped but everything else still works.
 ─────────────────────────────────────────────────────────────────────────── */
 async function sendEmail(apiKey, subject, text) {
-  if (!apiKey) {
-    console.warn('[benefitmaxxer] MAILCHANNELS_API_KEY not set — skipping:', subject);
+  if (!apiKey || !ALERT_EMAIL) {
+    console.warn('[benefitmaxxer] MAILCHANNELS_API_KEY or ALERT_EMAIL not set — skipping:', subject);
     return;
   }
   try {
@@ -155,7 +163,7 @@ async function sendEmail(apiKey, subject, text) {
 
 /* ─── Error alerting ─────────────────────────────────────────────────────────
    Call this whenever something unexpected goes wrong. Logs to Workers Logs
-   and emails oof@oof.org if MAILCHANNELS_API_KEY is set.
+   and emails ALERT_EMAIL if MAILCHANNELS_API_KEY is set.
 ─────────────────────────────────────────────────────────────────────────── */
 async function alertError(env, context, errorMsg, extraDetails = '') {
   const ip  = context?.ip  || 'unknown';
@@ -219,6 +227,7 @@ export default {
     const url = new URL(request.url);
     const ip  = request.headers.get('CF-Connecting-IP') || 'unknown';
     const ctx = { ip, path: url.pathname };
+    ALERT_EMAIL = env.ALERT_EMAIL || null;
 
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS });
@@ -232,13 +241,18 @@ export default {
         plaid_env:     plaidEnv,
         plaid_creds:   !!(clientId && secret),
         kv_bound:      !!env.USAGE_KV,
-        email_bound:   !!env.MAILCHANNELS_API_KEY,
+        email_bound:   !!(env.MAILCHANNELS_API_KEY && env.ALERT_EMAIL),
         ts:            new Date().toISOString(),
       });
     }
 
     if (request.method !== 'POST') {
       return json({ error: 'Only POST requests are accepted.' }, 405);
+    }
+
+    if (request.headers.get('Origin') !== ALLOWED_ORIGIN) {
+      console.warn(`[benefitmaxxer] rejected origin=${request.headers.get('Origin')} ip=${ip}`);
+      return json({ error: 'Origin not allowed.' }, 403);
     }
 
     const { PLAID_CLIENT_ID: clientId, PLAID_SECRET: secret, PLAID_ENV: plaidEnv = 'sandbox' } = env;
@@ -354,6 +368,7 @@ export default {
   },
 
   async scheduled(event, env) {
+    ALERT_EMAIL = env.ALERT_EMAIL || null;
     console.log('[benefitmaxxer] Running nightly summary cron');
     await handleNightlySummary(env);
   },

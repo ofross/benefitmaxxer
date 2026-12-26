@@ -2,7 +2,7 @@
 
 ## What this app is
 
-BenefitMaxxer is a **100% client-side web app** (no backend, no build step, no framework) that helps users track credit card benefits against their actual spending. Users select their cards, upload bank CSV exports, and get a dashboard showing used vs. remaining benefits, cashback estimates, overlap detection, and card keep/cancel recommendations.
+BenefitMaxxer is a **client-side web app** (no build step, no framework) that helps users track credit card benefits against their actual spending. Users select their cards, upload bank CSV exports, and get a dashboard showing used vs. remaining benefits, cashback estimates, overlap detection, and card keep/cancel recommendations. CSV uploads are processed entirely in the browser. Two optional importers talk to the network: Plaid (via the Cloudflare Worker in `worker/`) and Copilot Money.
 
 Live at: https://ofross.github.io/benefitmaxxer  
 Repo: https://github.com/ofross/benefitmaxxer
@@ -18,7 +18,14 @@ Repo: https://github.com/ofross/benefitmaxxer
 │   ├── data.js         # Card database: 94 cards across Chase, Amex, Citi, BofA, Cap1, WF, Discover
 │   ├── parser.js       # CSV parser — auto-detects bank format (Chase, Amex, Citi, BofA, Cap1, WF)
 │   ├── correlator.js   # Matches transactions to benefits, computes used/remaining credits
-│   └── app.js          # UI orchestration, wizard flow, DOM manipulation
+│   ├── app.js          # UI orchestration, wizard flow, DOM manipulation
+│   ├── plaid.js        # Plaid Link flow; calls the Worker
+│   ├── copilot.js      # Copilot Money import
+│   └── loungeData.js   # Airport lounge data
+├── worker/
+│   ├── plaid-proxy.js  # Cloudflare Worker: holds Plaid credentials, rate limits, alerts
+│   └── wrangler.toml   # Worker config (deploy from this folder only)
+├── _config.yml         # Keeps worker/ and docs off the GitHub Pages site
 └── README.md
 ```
 
@@ -35,6 +42,8 @@ Repo: https://github.com/ofross/benefitmaxxer
 ## Deployment
 
 GitHub Pages serves directly from the `master` branch root. There is no build step. To deploy a change: edit files, `git commit`, `git push origin master`. The live site updates within ~30 seconds.
+
+The Plaid Worker deploys separately: `cd worker && wrangler deploy`. Never add a wrangler config at the repo root — a second config named `benefitmaxxer` would overwrite the Plaid Worker on deploy. The Worker only accepts requests from `https://ofross.github.io`; secrets (Plaid keys, `ALERT_EMAIL`, `MAILCHANNELS_API_KEY`) are set with `wrangler secret put`, never committed.
 
 Do not introduce a build step, bundler, or framework without explicit instruction.
 
@@ -67,5 +76,5 @@ Do not introduce a build step, bundler, or framework without explicit instructio
 
 - Do not add a framework (React, Vue, etc.) without explicit instruction
 - Do not add a package.json or build pipeline
-- Do not use localStorage or send any data off-device — the "100% local" guarantee is a core feature
+- Do not use localStorage, and do not send CSV data off-device — CSV handling staying local is a core feature. Only the opt-in Plaid and Copilot importers may use the network
 - Do not change the GitHub Pages deployment setup
