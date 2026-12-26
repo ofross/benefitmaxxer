@@ -18,7 +18,7 @@ compatibility_date = "2025-01-01"
 # and replace the id below with the one it prints. Deploy fails until you do.
 [[kv_namespaces]]
 binding = "USAGE_KV"
-id      = "REPLACE_WITH_KV_NAMESPACE_ID"
+id      = "7dd17fe8ee0f4ab0b35713a1e90bdce8"
 
 # ── Optional: nightly usage summary email (needs the email secrets above) ────
 # [triggers]
