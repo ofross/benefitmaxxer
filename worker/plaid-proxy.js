@@ -10,7 +10,7 @@
  *   PLAID_CLIENT_ID      — from dashboard.plaid.com → Team Settings → Keys
  *   PLAID_SECRET         — sandbox / development / production secret
  *   PLAID_ENV            — "sandbox", "development", or "production"
- *   MAILCHANNELS_API_KEY — from mailchannels.com dashboard (for email alerts)
+ *   ALERT_FROM           — sender address on a domain onboarded to Cloudflare Email Sending
  *   ALERT_EMAIL          — address that receives alerts and the nightly summary
  *
  * KV binding (set via wrangler.toml):
@@ -40,6 +40,7 @@ const CORS = {
 };
 
 let   ALERT_EMAIL     = null; // set per request from the ALERT_EMAIL secret
+let   ALERT_FROM      = null; // set per request from the ALERT_FROM secret
 const RATE_LIMIT_MAX  = 10;
 const RATE_WINDOW_SEC = 2 * 60 * 60; // 2 hours in seconds
 
@@ -127,43 +128,33 @@ async function recordDailyCall(kv, ip) {
   await kv.put(key, prev + 1, { expirationTtl: 8 * 24 * 3600 });
 }
 
-/* ─── Email via MailChannels ─────────────────────────────────────────────────
-   Requires MAILCHANNELS_API_KEY and ALERT_EMAIL secrets.
-   If not set, email is skipped but everything else still works.
+/* ─── Email via Cloudflare Email Sending ─────────────────────────────────────
+   Needs the EMAIL send_email binding (wrangler.toml) plus the ALERT_EMAIL and
+   ALERT_FROM secrets. ALERT_EMAIL must be a verified destination address and
+   ALERT_FROM must be on a domain onboarded to Email Sending.
+   If any of the three is missing, email is skipped but everything else works.
 ─────────────────────────────────────────────────────────────────────────── */
-async function sendEmail(apiKey, subject, text) {
-  if (!apiKey || !ALERT_EMAIL) {
-    console.warn('[benefitmaxxer] MAILCHANNELS_API_KEY or ALERT_EMAIL not set — skipping:', subject);
+async function sendEmail(mailer, subject, text) {
+  if (!mailer || !ALERT_EMAIL || !ALERT_FROM) {
+    console.warn('[benefitmaxxer] email not configured — skipping:', subject);
     return;
   }
   try {
-    const res = await fetch('https://api.mailchannels.net/tx/v1/send', {
-      method:  'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Auth-Token':  apiKey,
-      },
-      body: JSON.stringify({
-        personalizations: [{ to: [{ email: ALERT_EMAIL }] }],
-        from:    { email: 'alerts@benefitmaxxer.workers.dev', name: 'BenefitMaxxer Alerts' },
-        subject,
-        content: [{ type: 'text/plain', value: text }],
-      }),
+    const res = await mailer.send({
+      to:   ALERT_EMAIL,
+      from: { email: ALERT_FROM, name: 'BenefitMaxxer Alerts' },
+      subject,
+      text,
     });
-    if (!res.ok) {
-      const body = await res.text();
-      console.error('[benefitmaxxer] MailChannels send failed:', res.status, body);
-    } else {
-      console.log('[benefitmaxxer] Email sent:', subject);
-    }
+    console.log('[benefitmaxxer] Email sent:', subject, res?.messageId);
   } catch (err) {
-    console.error('[benefitmaxxer] MailChannels error:', err.message);
+    console.error('[benefitmaxxer] Email send failed:', err.code, err.message);
   }
 }
 
 /* ─── Error alerting ─────────────────────────────────────────────────────────
    Call this whenever something unexpected goes wrong. Logs to Workers Logs
-   and emails ALERT_EMAIL if MAILCHANNELS_API_KEY is set.
+   and emails ALERT_EMAIL if email is configured.
 ─────────────────────────────────────────────────────────────────────────── */
 async function alertError(env, context, errorMsg, extraDetails = '') {
   const ip  = context?.ip  || 'unknown';
@@ -173,9 +164,9 @@ async function alertError(env, context, errorMsg, extraDetails = '') {
   const logLine = `[benefitmaxxer] ERROR ${ts} | path=${path} ip=${ip} | ${errorMsg}${extraDetails ? '\n' + extraDetails : ''}`;
   console.error(logLine);
 
-  // Fire-and-forget email — don't let email failure mask the real error
-  sendEmail(
-    env.MAILCHANNELS_API_KEY,
+  // sendEmail never throws, so an email failure can't mask the real error
+  await sendEmail(
+    env.EMAIL,
     `BenefitMaxxer worker error: ${errorMsg.slice(0, 80)}`,
     `BenefitMaxxer Plaid Worker — Error Alert\n\nTime:    ${ts}\nPath:    ${path}\nClient:  ${ip}\nError:   ${errorMsg}${extraDetails ? '\n\nDetails:\n' + extraDetails : ''}\n\nCheck Cloudflare Workers Logs for the full trace.`
   );
@@ -184,7 +175,7 @@ async function alertError(env, context, errorMsg, extraDetails = '') {
 /* ─── Nightly cron handler ─────────────────────────────────────────────────── */
 async function handleNightlySummary(env) {
   const kv     = env.USAGE_KV;
-  const apiKey = env.MAILCHANNELS_API_KEY;
+  const apiKey = env.EMAIL; // send_email binding
 
   if (!kv) {
     console.warn('USAGE_KV not configured — skipping nightly summary');
@@ -228,6 +219,7 @@ export default {
     const ip  = request.headers.get('CF-Connecting-IP') || 'unknown';
     const ctx = { ip, path: url.pathname };
     ALERT_EMAIL = env.ALERT_EMAIL || null;
+    ALERT_FROM  = env.ALERT_FROM  || null;
 
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS });
@@ -241,7 +233,7 @@ export default {
         plaid_env:     plaidEnv,
         plaid_creds:   !!(clientId && secret),
         kv_bound:      !!env.USAGE_KV,
-        email_bound:   !!(env.MAILCHANNELS_API_KEY && env.ALERT_EMAIL),
+        email_bound:   !!(env.EMAIL && env.ALERT_EMAIL && env.ALERT_FROM),
         ts:            new Date().toISOString(),
       });
     }
@@ -259,7 +251,7 @@ export default {
     if (!clientId || !secret) {
       const msg = 'Worker not configured — PLAID_CLIENT_ID and/or PLAID_SECRET secrets are missing.';
       console.error('[benefitmaxxer]', msg);
-      alertError(env, ctx, msg);
+      await alertError(env, ctx, msg);
       return json({ error: msg }, 500);
     }
 
@@ -268,7 +260,7 @@ export default {
     if (!rl.allowed) {
       const msg = `Rate limit exceeded (${RATE_LIMIT_MAX} calls / 2 hrs)`;
       console.warn(`[benefitmaxxer] ${msg} — ip=${ip}`);
-      sendEmail(env.MAILCHANNELS_API_KEY,
+      await sendEmail(env.EMAIL,
         `BenefitMaxxer rate limit exceeded by ${ip}`,
         `Client IP ${ip} exceeded the limit of ${RATE_LIMIT_MAX} Plaid API calls per 2-hour window.\n\nThe call was blocked. If this is unexpected, consider blocking the IP in your Cloudflare dashboard.`
       );
@@ -369,6 +361,7 @@ export default {
 
   async scheduled(event, env) {
     ALERT_EMAIL = env.ALERT_EMAIL || null;
+    ALERT_FROM  = env.ALERT_FROM  || null;
     console.log('[benefitmaxxer] Running nightly summary cron');
     await handleNightlySummary(env);
   },

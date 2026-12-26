@@ -43,7 +43,7 @@ Repo: https://github.com/ofross/benefitmaxxer
 
 GitHub Pages serves directly from the `master` branch root. There is no build step. To deploy a change: edit files, `git commit`, `git push origin master`. The live site updates within ~30 seconds.
 
-The Plaid Worker deploys separately: `cd worker && wrangler deploy`. Never add a wrangler config at the repo root — a second config named `benefitmaxxer` would overwrite the Plaid Worker on deploy. The Worker only accepts requests from `https://ofross.github.io`; secrets (Plaid keys, `ALERT_EMAIL`, `MAILCHANNELS_API_KEY`) are set with `wrangler secret put`, never committed.
+The Plaid Worker deploys separately: `cd worker && wrangler deploy`. Never add a wrangler config at the repo root — a second config named `benefitmaxxer` would overwrite the Plaid Worker on deploy. The Worker only accepts requests from `https://ofross.github.io`; secrets (Plaid keys, `ALERT_EMAIL`, `ALERT_FROM`) are set with `wrangler secret put`, never committed.
 
 Do not introduce a build step, bundler, or framework without explicit instruction.
 

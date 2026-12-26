@@ -7,9 +7,15 @@ compatibility_date = "2025-01-01"
 #   wrangler secret put PLAID_SECRET
 #   wrangler secret put PLAID_ENV             (sandbox | development | production)
 #
-# ── Optional: email alerts via MailChannels (both needed, or email is skipped) ─
-#   wrangler secret put MAILCHANNELS_API_KEY  (from mailchannels.com dashboard)
-#   wrangler secret put ALERT_EMAIL           (address that receives the alerts)
+# ── Email alerts via Cloudflare Email Sending ───────────────────────────────
+# One-time dashboard setup (Compute > Email Service):
+#   1. Email Sending > Onboard Domain: pick the domain you will send from
+#   2. Email Routing > Destination Addresses: add + verify the alert recipient
+# Then:
+#   wrangler secret put ALERT_EMAIL   (the verified recipient address)
+#   wrangler secret put ALERT_FROM    (e.g. alerts@<your onboarded domain>)
+[[send_email]]
+name = "EMAIL"
 
 # ── Rate limiting (10 Plaid calls per IP per 2 hours) ───────────────────────
 # Without this binding the Worker does NOT rate limit. Create the namespace
@@ -20,6 +26,6 @@ compatibility_date = "2025-01-01"
 binding = "USAGE_KV"
 id      = "7dd17fe8ee0f4ab0b35713a1e90bdce8"
 
-# ── Optional: nightly usage summary email (needs the email secrets above) ────
-# [triggers]
-# crons = ["0 8 * * *"]
+# ── Nightly usage summary email at 08:00 UTC ────────────────────────────────
+[triggers]
+crons = ["0 8 * * *"]
